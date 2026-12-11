@@ -7,6 +7,7 @@ export interface ArmanaElectronBridge {
   moveToDisplay: (displayId: number) => Promise<boolean>;
   setAlwaysOnTop: (enabled: boolean) => Promise<boolean>;
   setClickThrough: (enabled: boolean) => Promise<boolean>;
+  setHoverPassthrough: (ignore: boolean) => void;
   dragWindowDelta: (dx: number, dy: number) => void;
   minimizeCompanion: () => Promise<void>;
   toggleCompanionVisible: () => Promise<boolean>;

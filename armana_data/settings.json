@@ -1,0 +1,66 @@
+{
+  "character": {
+    "defaultExpression": "neutral",
+    "scale": 1,
+    "characterX": 89.60003662109375,
+    "characterY": 24.00006103515625,
+    "bubbleX": 431.20001220703125,
+    "bubbleY": 89.19999694824219,
+    "bubbleSide": "right",
+    "animationIntensity": "medium",
+    "autoBlink": true
+  },
+  "personality": {
+    "tsundereIntensity": "normal",
+    "responseStyle": "balanced",
+    "catchphraseFrequency": 45,
+    "allowFlusteredReactions": true,
+    "allowTeasing": true,
+    "startupGreetingEnabled": true,
+    "customStartupGreeting": "Ugh... finally awake? Good morning, baka! Hmph. What are we doing today?"
+  },
+  "voice": {
+    "provider": "fish_audio",
+    "fishReferenceId": "66266e76119b49fa9b377913bd63d40c",
+    "fishModel": "s3-pro",
+    "ttsModel": "gemini-3.8-flash-lite-tts",
+    "voiceName": "Kore",
+    "speed": 1.05,
+    "pitchOffset": 1,
+    "volume": 0.9,
+    "microphoneId": "default",
+    "captureMode": "push_to_talk",
+    "wakeWord": "Armana",
+    "autoSpeakResponses": true,
+    "muted": false
+  },
+  "ai": {
+    "model": "gemini-3.5-flash-lite",
+    "lowLatencyMode": false,
+    "thinkingLevel": "LOW",
+    "searchGroundingEnabled": true,
+    "semanticMemoryEnabled": true
+  },
+  "desktop": {
+    "alwaysOnTop": true,
+    "startWithWindows": true,
+    "transparentBackground": true,
+    "clickThrough": false,
+    "activeDisplayId": null,
+    "companionVisible": true,
+    "sleepMode": false,
+    "desktopTheme": "obsidian"
+  },
+  "automation": {
+    "authorizedDirectories": [
+      "/app/applet/armana_workspace"
+    ],
+    "allowOpenApps": true,
+    "allowOpenWebsites": true,
+    "allowFileCreation": true,
+    "allowCodeExecution": true,
+    "allowPowerShell": true,
+    "requireApprovalForWrites": false,
+    "requireApprovalForCommands": true
+  }
+}

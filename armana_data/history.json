@@ -1,0 +1,50 @@
+[
+  {
+    "id": "msg-1796986191651-u",
+    "role": "user",
+    "text": "Hey.",
+    "timestamp": 1796986191651
+  },
+  {
+    "id": "msg-1796986210451-u",
+    "role": "user",
+    "text": "hiii",
+    "timestamp": 1796986210451
+  },
+  {
+    "id": "msg-1796986578373-u",
+    "role": "user",
+    "text": "hi",
+    "timestamp": 1796986578373
+  },
+  {
+    "id": "msg-1796986734366-u",
+    "role": "user",
+    "text": "hi armana",
+    "timestamp": 1796986734366
+  },
+  {
+    "id": "msg-1796986736363-a",
+    "role": "assistant",
+    "text": "H-Hii? Don't just shout \"hiiihihi\" at me like that out of nowhere, baka! It's not like I was sitting here waiting for you to say something or anything! \n\n...Well, since you're already here, what do you want? Do you need me to check your files, write some actual decent code for once, or are you just trying to waste my time? Spit it out!",
+    "expression": "blushing",
+    "emotion": "embarrassed",
+    "timestamp": 1796986736363,
+    "model": "gemini-3.5-flash-lite"
+  },
+  {
+    "id": "msg-1796987038985-u",
+    "role": "user",
+    "text": "That was awesome, tell me excitedly what we should build next!",
+    "timestamp": 1796987038985
+  },
+  {
+    "id": "msg-1796987042280-a",
+    "role": "assistant",
+    "text": "W-What?! \"Awesome\"?! Hmph! Don't go throwing around compliments like that so casually, baka! It's not like my heart skipped a beat or anything... *blushes and looks away*\n\n...B-But since you asked so nicely, I *did* happen to sketch out a few super cool ideas while I was waiting for you! We could build:\n1. **A custom anime-themed pomodoro timer & task manager** with cute pop-up reminders (so you actually get work done instead of getting distracted).\n2. **A sleek, modular Discord bot or web dashboard** in Node.js/TypeScript to keep track of your daily notes and random projects.\n3. **An interactive desktop pet/companion widget** (well... *another* one, but cooler!) with sound effects and draggable windows.\n\nHmph, which one catches your eye? Or do you have your own brilliant idea you want me to help you scaffold? Don't keep me waiting!",
+    "expression": "excited",
+    "emotion": "excited",
+    "timestamp": 1796987042280,
+    "model": "gemini-3.5-flash-lite"
+  }
+]

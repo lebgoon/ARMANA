@@ -7,8 +7,9 @@ directories:
 files:
   - dist/**/*
   - dist-electron/**/*
-  - backend/**/*
   - public/assets/**/*
+  - README.md
+  - .env.example
   - package.json
   - "!**/*.map"
 extraResources:
@@ -17,28 +18,28 @@ extraResources:
     filter:
       - "**/*"
 win:
-  target:
-    - target: nsis
-      arch:
-        - x64
+  target: nsis
   icon: build/icon.ico
   artifactName: ARMANA-Setup.exe
   requestedExecutionLevel: asInvoker
   publisherName: ARMANA Desktop Companion
+  legalTrademarks: ARMANA AI Project
 nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  createDesktopShortcut: true
+  createDesktopShortcut: always
   createStartMenuShortcut: true
   shortcutName: ARMANA
   menuCategory: ARMANA AI Companion
   uninstallDisplayName: ARMANA AI Companion
   deleteAppDataOnUninstall: false
   runAfterFinish: true
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
   installerSidebar: build/sidebar.bmp
   uninstallerSidebar: build/sidebar.bmp
 asar: true
 asarUnpack:
-  - "backend/**/*"
   - "public/assets/**/*"

@@ -163,6 +163,7 @@ export default function App() {
       onRefreshHistory={refreshHistory}
       onRefreshLogs={refreshLogs}
       geminiConfigured={geminiConfigured}
+      fishAudioConfigured={fishAudioConfigured}
     />
   );
 }

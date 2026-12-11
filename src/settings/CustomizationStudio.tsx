@@ -89,6 +89,9 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
   const [displays, setDisplays] = useState<MonitorInfo[]>([]);
   const [newDirInput, setNewDirInput] = useState('');
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [exprGroupFilter, setExprGroupFilter] = useState<'All' | 'Normal' | 'Tsundere' | 'Expressive'>('All');
+  const [exprSearch, setExprSearch] = useState('');
+  const [logStatusFilter, setLogStatusFilter] = useState<'all' | 'success' | 'pending' | 'blocked'>('all');
 
   useEffect(() => {
     fetch('/api/system/snapshot')
@@ -156,7 +159,14 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
         ttsModel: settings.voice.ttsModel,
         speed: settings.voice.speed,
         volume: settings.voice.volume,
-        onStart: () => setIsTestSpeaking(true),
+        onStart: (meta) => {
+          setIsTestSpeaking(true);
+          if (meta?.provider === 'fish_audio') {
+            notify('Playing Fish Audio (Natsuki voice)');
+          } else if (meta?.voiceName) {
+            notify(`Playing Gemini TTS (${meta.voiceName})`);
+          }
+        },
         onMouthAmplitude: (amp) => setTestMouth(amp),
         onEnd: () => {
           setIsTestSpeaking(false);
@@ -164,6 +174,8 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
         },
       });
     } catch (err) {
+      setIsTestSpeaking(false);
+      setTestMouth(0);
       notify(err instanceof Error ? err.message : 'TTS preview failed');
     }
   };
@@ -479,16 +491,49 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
                       mouthOpen={testMouth}
                     />
                   </div>
+                  <div className="w-full flex items-center justify-between gap-3 pt-3">
+                    <span className="text-xs text-slate-400">Test expression &amp; lip-sync voice</span>
+                    <button
+                      onClick={() => {
+                        const matched = EXPRESSION_LIST.find((e) => e.id === previewExpr);
+                        handleTestVoiceEmotion(
+                          matched?.defaultEmotion || 'normal',
+                          previewExpr === 'hmph'
+                            ? "Hmph! Don't stare at me like that, baka!"
+                            : previewExpr === 'embarrassed' || previewExpr === 'blushing'
+                            ? "W-What?! Stop looking at me!"
+                            : "Good to see you! Ready whenever you are."
+                        );
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-medium cursor-pointer"
+                    >
+                      Speak Preview
+                    </button>
+                  </div>
                 </div>
 
                 {/* Critical Reference Images Showcase */}
                 <div className="p-5 rounded-xl bg-[#121520] border border-white/10 space-y-3">
-                  <h3 className="font-display text-sm font-semibold text-white">Character Visual References</h3>
-                  <div className="grid grid-cols-3 gap-3">
+                  <h3 className="font-display text-sm font-semibold text-white">Character Visual References (6)</h3>
+                  <div className="grid grid-cols-3 gap-2.5">
                     {Object.entries(REFERENCE_SPRITES).map(([key, refItem]) => (
                       <button
                         key={key}
-                        onClick={() => setPreviewExpr(key === 'hmph' ? 'hmph' : key === 'happy' ? 'happy' : 'neutral')}
+                        onClick={() =>
+                          setPreviewExpr(
+                            key === 'hmph'
+                              ? 'hmph'
+                              : key === 'shy'
+                              ? 'embarrassed'
+                              : key === 'annoyed'
+                              ? 'annoyed'
+                              : key === 'pointing'
+                              ? 'excited'
+                              : key === 'sad'
+                              ? 'sad'
+                              : 'neutral'
+                          )
+                        }
                         className="p-2 rounded-lg bg-[#0B0D13] border border-white/10 hover:border-rose-400/50 text-left transition-colors cursor-pointer"
                       >
                         <img
@@ -506,33 +551,66 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
 
               <div className="lg:col-span-7 space-y-6">
                 <div className="p-6 rounded-xl bg-[#121520] border border-white/10 space-y-4">
-                  <h2 className="font-display text-base font-semibold text-white">Facial Expression States (22)</h2>
-                  {(['Normal', 'Tsundere', 'Expressive'] as const).map((group) => (
-                    <div key={group} className="space-y-2">
-                      <div className="text-xs font-medium text-slate-400">{group}</div>
-                      <div className="flex flex-wrap gap-2">
-                        {EXPRESSION_LIST.filter((e) => e.group === group).map((expr) => (
-                          <button
-                            key={expr.id}
-                            onClick={() => {
-                              setPreviewExpr(expr.id);
-                              onUpdateSettings({
-                                ...settings,
-                                character: { ...settings.character, defaultExpression: expr.id },
-                              });
-                            }}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                              previewExpr === expr.id
-                                ? 'bg-rose-500 text-white border-rose-400'
-                                : 'bg-[#0B0D13] text-slate-300 border-white/10 hover:border-white/25'
-                            }`}
-                          >
-                            {expr.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="font-display text-base font-semibold text-white">Facial Expression States (22)</h2>
+                    <input
+                      type="text"
+                      value={exprSearch}
+                      onChange={(e) => setExprSearch(e.target.value)}
+                      placeholder="Filter expressions..."
+                      className="px-3 py-1.5 rounded-lg bg-[#0B0D13] border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-400"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-[#0B0D13] border border-white/10 w-fit">
+                    {(['All', 'Normal', 'Tsundere', 'Expressive'] as const).map((g) => (
+                      <button
+                        key={g}
+                        onClick={() => setExprGroupFilter(g)}
+                        className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                          exprGroupFilter === g ? 'bg-rose-500 text-white' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {g}
+                      </button>
+                    ))}
+                  </div>
+                  {(['Normal', 'Tsundere', 'Expressive'] as const)
+                    .filter((g) => exprGroupFilter === 'All' || exprGroupFilter === g)
+                    .map((group) => {
+                      const items = EXPRESSION_LIST.filter(
+                        (e) =>
+                          e.group === group &&
+                          (!exprSearch.trim() ||
+                            e.label.toLowerCase().includes(exprSearch.trim().toLowerCase()))
+                      );
+                      if (items.length === 0) return null;
+                      return (
+                        <div key={group} className="space-y-2">
+                          <div className="text-xs font-medium text-slate-400">{group}</div>
+                          <div className="flex flex-wrap gap-2">
+                            {items.map((expr) => (
+                              <button
+                                key={expr.id}
+                                onClick={() => {
+                                  setPreviewExpr(expr.id);
+                                  onUpdateSettings({
+                                    ...settings,
+                                    character: { ...settings.character, defaultExpression: expr.id },
+                                  });
+                                }}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                                  previewExpr === expr.id
+                                    ? 'bg-rose-500 text-white border-rose-400'
+                                    : 'bg-[#0B0D13] text-slate-300 border-white/10 hover:border-white/25'
+                                }`}
+                              >
+                                {expr.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
                 </div>
 
                 <div className="p-6 rounded-xl bg-[#121520] border border-white/10 space-y-5">
@@ -1102,8 +1180,8 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
                       }
                       className="w-full px-3 py-2 rounded-lg bg-[#0B0D13] border border-white/10 text-white"
                     >
+                      <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Recommended Free Tier)</option>
                       <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Balanced + Search Grounding)</option>
-                      <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Ultra-Low Latency)</option>
                       <option value="gemini-4-neon">Gemini 4 Neon (Complex Interactive Coding)</option>
                       <option value="gemini-4-carbon">Gemini 4 Carbon (Deep Reasoning)</option>
                     </select>
@@ -1496,17 +1574,32 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
               </div>
 
               <div className="p-6 rounded-xl bg-[#121520] border border-white/10 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="font-display text-base font-semibold text-white">Automation Activity Logs</h2>
-                  <button
-                    onClick={onRefreshLogs}
-                    className="text-xs text-slate-300 hover:text-white cursor-pointer"
-                  >
-                    Refresh
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-1 p-1 rounded-lg bg-[#0B0D13] border border-white/10">
+                      {(['all', 'success', 'pending', 'blocked'] as const).map((st) => (
+                        <button
+                          key={st}
+                          onClick={() => setLogStatusFilter(st)}
+                          className={`px-2.5 py-1 rounded text-xs capitalize transition-colors cursor-pointer ${
+                            logStatusFilter === st ? 'bg-rose-500 text-white' : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      onClick={onRefreshLogs}
+                      className="text-xs text-slate-300 hover:text-white cursor-pointer"
+                    >
+                      Refresh
+                    </button>
+                  </div>
                 </div>
-                {logs.length === 0 ? (
-                  <p className="text-xs text-slate-400">No actions executed yet.</p>
+                {logs.filter((l) => logStatusFilter === 'all' || l.status === logStatusFilter).length === 0 ? (
+                  <p className="text-xs text-slate-400">No matching automation actions recorded.</p>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
@@ -1520,7 +1613,10 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/5">
-                        {logs.slice(0, 25).map((log) => (
+                        {logs
+                          .filter((l) => logStatusFilter === 'all' || l.status === logStatusFilter)
+                          .slice(0, 25)
+                          .map((log) => (
                           <tr key={log.id}>
                             <td className="py-2 pr-4 font-mono tabular-nums text-slate-400 whitespace-nowrap">
                               {new Date(log.timestamp).toLocaleTimeString()}

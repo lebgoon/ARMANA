@@ -65,7 +65,7 @@ export function getDefaultSettings(): ArmanaSettings {
       muted: false,
     },
     ai: {
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-3.5-flash-lite',
       lowLatencyMode: false,
       thinkingLevel: 'LOW',
       searchGroundingEnabled: true,
@@ -73,7 +73,7 @@ export function getDefaultSettings(): ArmanaSettings {
     },
     desktop: {
       alwaysOnTop: true,
-      startWithWindows: false,
+      startWithWindows: true,
       transparentBackground: true,
       clickThrough: false,
       activeDisplayId: null,

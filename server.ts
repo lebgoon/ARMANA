@@ -40,8 +40,33 @@ import type { ChatMessage, PendingAutomationAction, VoiceEmotion } from './src/s
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function resolveAppRoot(): string {
+  if (process.env.ARMANA_APP_ROOT && fs.existsSync(process.env.ARMANA_APP_ROOT)) {
+    return process.env.ARMANA_APP_ROOT;
+  }
+  if (fs.existsSync(path.resolve(__dirname, 'README.md'))) {
+    return __dirname;
+  }
+  return path.resolve(__dirname, '..');
+}
+
+const APP_ROOT = resolveAppRoot();
+
 const app = express();
 app.set('trust proxy', 1);
+
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api/download/')) {
+    res.cookie('__SECURE-aistudio_auth_flow_may_set_cookies', 'true', {
+      path: '/',
+      secure: true,
+      sameSite: 'none',
+      partitioned: true,
+    });
+  }
+  next();
+});
+
 app.use(express.json({ limit: '15mb' }));
 
 // Ensure workspace directory exists on boot
@@ -61,10 +86,10 @@ function getFriendlyGeminiError(err: unknown): { status: number; message: string
       message: 'Gemini API key issue. Please check GEMINI_API_KEY in Settings > Secrets.',
     };
   }
-  if (/429|RESOURCE_EXHAUSTED/i.test(msg)) {
+  if (/429|RESOURCE_EXHAUSTED|503|UNAVAILABLE|high demand/i.test(msg)) {
     return {
       status: 429,
-      message: 'Gemini rate or quota limit reached. Switch to gemini-4-hydrogen or check billing in Settings > Secrets.',
+      message: 'Gemini rate or quota limit reached. Using gemini-3.5-flash-lite or check Settings > Secrets.',
     };
   }
   return { status: 500, message: msg || 'Gemini request failed.' };
@@ -87,7 +112,7 @@ app.get('/api/health', (_req, res) => {
 // GitHub README & Download Center
 app.get('/api/readme', (_req, res) => {
   try {
-    const readmePath = path.resolve(__dirname, 'README.md');
+    const readmePath = path.resolve(APP_ROOT, 'README.md');
     const markdown = fs.readFileSync(readmePath, 'utf-8');
     const stat = fs.statSync(readmePath);
     res.json({
@@ -101,7 +126,7 @@ app.get('/api/readme', (_req, res) => {
 });
 
 app.get('/api/download/readme', (_req, res) => {
-  const readmePath = path.resolve(__dirname, 'README.md');
+  const readmePath = path.resolve(APP_ROOT, 'README.md');
   if (!fs.existsSync(readmePath)) {
     return res.status(404).send('README.md not found.');
   }
@@ -109,7 +134,7 @@ app.get('/api/download/readme', (_req, res) => {
 });
 
 app.get('/api/download/windows-build-script', (_req, res) => {
-  const scriptPath = path.resolve(__dirname, 'scripts', 'build-windows.ps1');
+  const scriptPath = path.resolve(APP_ROOT, 'scripts', 'build-windows.ps1');
   if (!fs.existsSync(scriptPath)) {
     return res.status(404).send('Build script not found.');
   }
@@ -118,7 +143,7 @@ app.get('/api/download/windows-build-script', (_req, res) => {
 
 app.get('/api/download/windows-setup-kit', (_req, res) => {
   try {
-    const { zipBuffer } = buildArmanaWindowsKitZip(__dirname);
+    const { zipBuffer } = buildArmanaWindowsKitZip(APP_ROOT);
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', 'attachment; filename="ARMANA-Windows-Setup-Kit.zip"');
     res.setHeader('Content-Length', String(zipBuffer.length));
@@ -130,38 +155,68 @@ app.get('/api/download/windows-setup-kit', (_req, res) => {
   }
 });
 
-// Single-file Windows Web Installer Downloader (no manual zip extraction needed)
-app.get('/api/download/windows-installer', (req, res) => {
-  const origin = `${req.protocol}://${req.get('host')}`;
-  const kitUrl = `${origin}/api/download/windows-setup-kit`;
+// Windows Installer Downloader endpoint
+app.get('/api/download/windows-installer', (_req, res) => {
+  const setupExePath = path.resolve(APP_ROOT, 'release', 'ARMANA-Setup.exe');
+  if (fs.existsSync(setupExePath)) {
+    res.download(setupExePath, 'ARMANA-Setup.exe');
+    return;
+  }
+
+  let base64Kit = '';
+  try {
+    const { zipBuffer } = buildArmanaWindowsKitZip(APP_ROOT);
+    base64Kit = zipBuffer.toString('base64');
+  } catch (err) {
+    console.error('Failed to bundle zip into installer:', err);
+  }
+
   const cmdScript = [
     '@echo off',
     'setlocal EnableDelayedExpansion',
-    'title ARMANA AI - Windows x64 Installer Downloader',
+    'title ARMANA AI - Windows x64 Installer Builder',
     'echo ============================================================',
-    'echo   ARMANA AI - Windows x64 Desktop Companion Setup',
+    'echo   ARMANA AI - Native Windows x64 Desktop Companion Setup',
     'echo ============================================================',
     'echo.',
+    'echo [1/5] Checking Node.js installation...',
     'where node >nul 2>nul',
     'if %ERRORLEVEL% NEQ 0 (',
     '  echo Node.js not found. Installing Node.js LTS via winget...',
     '  winget install -e --id OpenJS.NodeJS.LTS --accept-source-agreements --accept-package-agreements',
-    '  set "PATH=%ProgramFiles%\\nodejs;%PATH%"',
+    '  for /f "tokens=2*" %%A in (\'reg query "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment" /v Path 2^>nul\') do set "SYS_PATH=%%B"',
+    '  for /f "tokens=2*" %%A in (\'reg query "HKCU\\Environment" /v Path 2^>nul\') do set "USR_PATH=%%B"',
+    '  set "PATH=%ProgramFiles%\\nodejs;!SYS_PATH!;!USR_PATH!;%PATH%"',
+    ')',
+    'where node >nul 2>nul',
+    'if %ERRORLEVEL% NEQ 0 (',
+    '  echo Please install Node.js 20+ from https://nodejs.org and re-run this file.',
+    '  pause',
+    '  exit /b 1',
     ')',
     'set "WORKDIR=%LOCALAPPDATA%\\ARMANA-Setup-Build"',
     'if not exist "%WORKDIR%" mkdir "%WORKDIR%"',
     'set "KITZIP=%TEMP%\\ARMANA-Windows-Setup-Kit.zip"',
-    `echo Downloading ARMANA Windows package from ${kitUrl} ...`,
-    `powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri '${kitUrl}' -OutFile '%KITZIP%'"`,
+    'echo [2/5] Extracting ARMANA source and Windows assets...',
+    'powershell -NoProfile -ExecutionPolicy Bypass -Command "$b64 = \'' + base64Kit + '\'; [System.IO.File]::WriteAllBytes(\'%KITZIP%\', [System.Convert]::FromBase64String($b64))"',
     'if not exist "%KITZIP%" (',
-    '  echo Failed to download ARMANA package. Verify internet access and try again.',
+    '  echo Failed to create installer package.',
     '  pause',
     '  exit /b 1',
     ')',
-    'echo Extracting installer workspace...',
+    'echo [3/5] Extracting installer workspace...',
     'powershell -NoProfile -ExecutionPolicy Bypass -Command "Expand-Archive -Path \'%KITZIP%\' -DestinationPath \'%WORKDIR%\' -Force"',
     'cd /d "%WORKDIR%\\armana-desktop-companion"',
-    'echo Building ARMANA-Setup.exe (Windows x64 NSIS)...',
+    'if not exist ".env" (',
+    '  echo [4/5] Optional API Key Setup (press Enter to skip and add later in .env)...',
+    '  setlocal DisableDelayedExpansion',
+    '  set /p "G_KEY=Enter GEMINI_API_KEY (or Enter to skip): "',
+    '  set /p "F_KEY=Enter FISH_AUDIO_API_KEY for Natsuki voice (or Enter to skip): "',
+    '  (echo GEMINI_API_KEY=!G_KEY!)> .env',
+    '  (echo FISH_AUDIO_API_KEY=!F_KEY!)>> .env',
+    '  endlocal',
+    ')',
+    'echo [5/5] Compiling ARMANA-Setup.exe (Windows x64 NSIS)...',
     'powershell -NoProfile -ExecutionPolicy Bypass -File "%WORKDIR%\\armana-desktop-companion\\scripts\\build-windows.ps1"',
     'if exist "%WORKDIR%\\armana-desktop-companion\\release\\ARMANA-Setup.exe" (',
     '  echo Launching ARMANA-Setup.exe...',
@@ -174,9 +229,9 @@ app.get('/api/download/windows-installer', (req, res) => {
     '',
   ].join('\r\n');
 
-  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="ARMANA-Web-Installer.cmd"');
-  res.send(Buffer.from(cmdScript, 'utf-8'));
+  res.send(cmdScript);
 });
 
 // Settings
@@ -341,7 +396,7 @@ app.post('/api/chat/stream', async (req, res) => {
     }
 
     const settings = loadSettings();
-    const model = settings.ai.lowLatencyMode ? 'gemini-3.5-flash-lite' : settings.ai.model;
+    let model = settings.ai.lowLatencyMode ? 'gemini-3.5-flash-lite' : settings.ai.model;
 
     const userMsg: ChatMessage = {
       id: `msg-${Date.now()}-u`,
@@ -364,31 +419,49 @@ app.post('/api/chat/stream', async (req, res) => {
 
     const systemInstruction = buildArmanaSystemPrompt(settings, recalled);
 
-    const useSearch = settings.ai.searchGroundingEnabled && model === 'gemini-4-hydrogen';
-    const tools = useSearch
-      ? [{ googleSearch: {} }, { functionDeclarations: ARMANA_TOOLS }]
-      : [{ functionDeclarations: ARMANA_TOOLS }];
+    const buildConfigForModel = (targetModel: string): Record<string, unknown> => {
+      const useSearch = settings.ai.searchGroundingEnabled && targetModel === 'gemini-4-hydrogen';
+      const tools = useSearch
+        ? [{ googleSearch: {} }, { functionDeclarations: ARMANA_TOOLS }]
+        : [{ functionDeclarations: ARMANA_TOOLS }];
 
-    const config: Record<string, unknown> = {
-      systemInstruction,
-      tools,
+      const cfg: Record<string, unknown> = {
+        systemInstruction,
+        tools,
+      };
+      if (useSearch) {
+        cfg.toolConfig = { includeServerSideToolInvocations: true };
+      }
+      if (targetModel === 'gemini-3.5-flash-lite') {
+        cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
+      } else {
+        cfg.thinkingConfig = { thinkingLevel: mapThinkingLevel(settings.ai.thinkingLevel) };
+      }
+      return cfg;
     };
 
-    if (useSearch) {
-      config.toolConfig = { includeServerSideToolInvocations: true };
+    let config = buildConfigForModel(model);
+    let firstResponse: GenerateContentResponse;
+    try {
+      firstResponse = await ai.models.generateContent({
+        model,
+        contents,
+        config,
+      });
+    } catch (primaryErr) {
+      const errText = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+      if (model !== 'gemini-3.5-flash-lite' && /429|RESOURCE_EXHAUSTED|503|UNAVAILABLE|high demand/i.test(errText)) {
+        model = 'gemini-3.5-flash-lite';
+        config = buildConfigForModel(model);
+        firstResponse = await ai.models.generateContent({
+          model,
+          contents,
+          config,
+        });
+      } else {
+        throw primaryErr;
+      }
     }
-
-    if (model === 'gemini-3.5-flash-lite') {
-      config.thinkingConfig = { thinkingLevel: ThinkingLevel.MINIMAL };
-    } else {
-      config.thinkingConfig = { thinkingLevel: mapThinkingLevel(settings.ai.thinkingLevel) };
-    }
-
-    const firstResponse = await ai.models.generateContent({
-      model,
-      contents,
-      config,
-    });
 
     const proposals: PendingAutomationAction[] = [];
     let finalResponse: GenerateContentResponse = firstResponse;
@@ -420,6 +493,7 @@ app.post('/api/chat/stream', async (req, res) => {
             status: outcome.status,
             result: outcome.result,
             action: outcome.action,
+            openUrl: outcome.openUrl,
           },
         });
         fnResponseParts.push({
@@ -512,22 +586,28 @@ app.post('/api/voice/tts', async (req, res) => {
 
     if (requestedProvider === 'fish_audio') {
       if (isFishAudioConfigured()) {
-        const fishRes = await synthesizeWithFishAudio({
-          text,
-          referenceId: req.body?.fishReferenceId || settings.voice.fishReferenceId,
-          model: req.body?.fishModel || settings.voice.fishModel,
-          emotion,
-          speed: settings.voice.speed,
-        });
-        return res.json({
-          base64Audio: fishRes.base64Audio,
-          mimeType: fishRes.mimeType,
-          provider: 'fish_audio',
-          voiceName: `Natsuki (${fishRes.referenceId})`,
-          ttsModel: fishRes.model,
-        });
-      }
-      if (strictProvider) {
+        try {
+          const fishRes = await synthesizeWithFishAudio({
+            text,
+            referenceId: req.body?.fishReferenceId || settings.voice.fishReferenceId,
+            model: req.body?.fishModel || settings.voice.fishModel,
+            emotion,
+            speed: settings.voice.speed,
+          });
+          return res.json({
+            base64Audio: fishRes.base64Audio,
+            mimeType: fishRes.mimeType,
+            provider: 'fish_audio',
+            voiceName: `Natsuki (${fishRes.referenceId})`,
+            ttsModel: fishRes.model,
+          });
+        } catch (fishErr) {
+          if (strictProvider || !isGeminiConfigured()) {
+            throw fishErr;
+          }
+          console.warn('Fish Audio failed, falling back to Gemini TTS:', fishErr);
+        }
+      } else if (strictProvider) {
         return res.status(503).json({
           error: 'Fish Audio API key is not set. Add FISH_AUDIO_API_KEY in Settings > Secrets to use the Natsuki Fish Audio voice.',
         });
@@ -832,7 +912,7 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
+    const distDir = path.resolve(APP_ROOT, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));

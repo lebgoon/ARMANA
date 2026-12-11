@@ -1,9 +1,7 @@
 import { BrowserWindow, screen } from 'electron';
 import fs from 'fs';
 import path from 'path';
-const DEFAULT_BOUNDS = {
-    width: 920,
-    height: 620,
+const DEFAULT_STATE = {
     alwaysOnTop: true,
     clickThrough: false,
 };
@@ -12,13 +10,17 @@ export function loadSavedBounds(userDataPath) {
     try {
         if (fs.existsSync(filePath)) {
             const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-            return { ...DEFAULT_BOUNDS, ...parsed };
+            return {
+                displayId: typeof parsed.displayId === 'number' ? parsed.displayId : undefined,
+                alwaysOnTop: typeof parsed.alwaysOnTop === 'boolean' ? parsed.alwaysOnTop : DEFAULT_STATE.alwaysOnTop,
+                clickThrough: typeof parsed.clickThrough === 'boolean' ? parsed.clickThrough : DEFAULT_STATE.clickThrough,
+            };
         }
     }
     catch {
         // Fallback to defaults if file is corrupt
     }
-    return { ...DEFAULT_BOUNDS };
+    return { ...DEFAULT_STATE };
 }
 export function saveWindowBounds(userDataPath, bounds) {
     const filePath = path.join(userDataPath, 'companion-window.json');
@@ -31,25 +33,21 @@ export function createCompanionWindow(options) {
     const saved = loadSavedBounds(options.userDataPath);
     const displays = screen.getAllDisplays();
     const targetDisplay = displays.find((d) => d.id === saved.displayId) || screen.getPrimaryDisplay();
-    const x = typeof saved.x === 'number'
-        ? saved.x
-        : targetDisplay.workArea.x + targetDisplay.workArea.width - saved.width - 36;
-    const y = typeof saved.y === 'number'
-        ? saved.y
-        : targetDisplay.workArea.y + targetDisplay.workArea.height - saved.height - 24;
+    const { x, y, width, height } = targetDisplay.workArea;
     const win = new BrowserWindow({
-        width: saved.width,
-        height: saved.height,
+        width,
+        height,
         x,
         y,
-        minWidth: 520,
-        minHeight: 420,
         transparent: true,
         frame: false,
         alwaysOnTop: saved.alwaysOnTop,
         hasShadow: false,
-        resizable: true,
-        skipTaskbar: false,
+        resizable: false,
+        minimizable: false,
+        maximizable: false,
+        fullscreenable: false,
+        skipTaskbar: true,
         backgroundColor: '#00000000',
         icon: options.iconPath,
         title: 'ARMANA Desktop Companion',
@@ -62,26 +60,20 @@ export function createCompanionWindow(options) {
         },
     });
     if (saved.alwaysOnTop) {
-        win.setAlwaysOnTop(true, 'screen-saver');
+        win.setAlwaysOnTop(true, 'floating');
     }
-    if (saved.clickThrough) {
-        win.setIgnoreMouseEvents(true, { forward: true });
-    }
+    // Transparent empty pixels pass clicks straight to desktop icons and apps underneath
+    win.setIgnoreMouseEvents(true, { forward: true });
     win.loadURL(`${options.targetUrl}?mode=companion`);
-    const persist = () => {
+    const syncDisplayWorkArea = () => {
         if (win.isDestroyed())
             return;
-        const rect = win.getBounds();
-        const display = screen.getDisplayMatching(rect);
-        saveWindowBounds(options.userDataPath, {
-            x: rect.x,
-            y: rect.y,
-            width: rect.width,
-            height: rect.height,
-            displayId: display.id,
-        });
+        const latest = loadSavedBounds(options.userDataPath);
+        const active = screen.getAllDisplays().find((d) => d.id === latest.displayId) || screen.getPrimaryDisplay();
+        win.setBounds(active.workArea);
     };
-    win.on('moved', persist);
-    win.on('resized', persist);
+    screen.on('display-metrics-changed', syncDisplayWorkArea);
+    screen.on('display-added', syncDisplayWorkArea);
+    screen.on('display-removed', syncDisplayWorkArea);
     return win;
 }

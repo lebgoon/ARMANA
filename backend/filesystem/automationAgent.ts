@@ -43,22 +43,40 @@ export function ensureWorkspaceInitialized(settings: ArmanaSettings): void {
   }
 }
 
+function canonicalizeForContainment(targetPath: string): string {
+  const resolved = path.resolve(targetPath);
+  if (fs.existsSync(resolved)) {
+    return fs.realpathSync(resolved);
+  }
+  const parts: string[] = [];
+  let cursor = resolved;
+  while (!fs.existsSync(cursor)) {
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    parts.unshift(path.basename(cursor));
+    cursor = parent;
+  }
+  const realBase = fs.existsSync(cursor) ? fs.realpathSync(cursor) : cursor;
+  return path.join(realBase, ...parts);
+}
+
 export function resolveAuthorizedPath(requestedPath: string, settings: ArmanaSettings): string {
   const defaultRoot = path.resolve(settings.automation.authorizedDirectories[0] || './armana_workspace');
   const candidate = path.isAbsolute(requestedPath)
     ? path.resolve(requestedPath)
     : path.resolve(defaultRoot, requestedPath);
 
+  const canonicalCandidate = canonicalizeForContainment(candidate);
   const isAllowed = settings.automation.authorizedDirectories.some((allowed) => {
-    const base = path.resolve(allowed);
-    return candidate === base || candidate.startsWith(base + path.sep);
+    const base = canonicalizeForContainment(allowed);
+    return canonicalCandidate === base || canonicalCandidate.startsWith(base + path.sep);
   });
 
   if (!isAllowed) {
-    logAction('Path Access Blocked', candidate, 'blocked', 'Path is outside authorized directories');
+    logAction('Path Access Blocked', canonicalCandidate, 'blocked', 'Path is outside authorized directories');
     throw new Error(`Access denied: "${requestedPath}" is outside Armana's authorized directories.`);
   }
-  return candidate;
+  return canonicalCandidate;
 }
 
 export function emergencyStopAll(): { killedCount: number; clearedPending: number } {
@@ -161,7 +179,12 @@ export async function executeAutomationTool(
   toolName: string,
   args: Record<string, unknown>,
   bypassApproval = false
-): Promise<{ status: 'completed' | 'pending_approval' | 'blocked'; result: string; action?: PendingAutomationAction }> {
+): Promise<{
+  status: 'completed' | 'pending_approval' | 'blocked';
+  result: string;
+  action?: PendingAutomationAction;
+  openUrl?: string;
+}> {
   const settings = loadSettings();
   ensureWorkspaceInitialized(settings);
 
@@ -338,6 +361,7 @@ export async function executeAutomationTool(
       logAction('Open Website', parsed.toString(), 'success', 'Validated safe URL');
       return {
         status: 'completed',
+        openUrl: parsed.toString(),
         result: JSON.stringify({ openUrl: parsed.toString(), message: `Opening ${parsed.toString()}` }),
       };
     }

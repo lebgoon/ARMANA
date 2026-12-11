@@ -11,7 +11,7 @@ export interface TtsSpeakOptions {
   ttsModel: 'gemini-3.8-flash-lite-tts' | 'gemini-3.8-flash-tts';
   speed: number;
   volume: number;
-  onStart?: () => void;
+  onStart?: (meta?: { provider: string; voiceName: string; ttsModel: string }) => void;
   onMouthAmplitude?: (amp: number) => void;
   onEnd?: () => void;
 }
@@ -20,12 +20,14 @@ class ArmanaVoiceController {
   private currentAudio: HTMLAudioElement | null = null;
   private audioCtx: AudioContext | null = null;
   private rafId: number | null = null;
+  private smoothedAmp = 0;
 
   stopSpeaking(): void {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    this.smoothedAmp = 0;
     if (this.currentAudio) {
       this.currentAudio.pause();
       this.currentAudio.src = '';
@@ -33,7 +35,7 @@ class ArmanaVoiceController {
     }
   }
 
-  async speak(opts: TtsSpeakOptions): Promise<void> {
+  async speak(opts: TtsSpeakOptions): Promise<{ provider: string; voiceName: string; ttsModel: string } | void> {
     this.stopSpeaking();
     if (!opts.text.trim()) return;
 
@@ -57,10 +59,11 @@ class ArmanaVoiceController {
       throw new Error(errData.error || 'Voice synthesis failed');
     }
 
-    const { base64Audio } = await resp.json();
-    // Unary Gemini TTS returns a complete WAV file (24kHz mono 16-bit with RIFF header)
-    const audio = new Audio(`data:audio/wav;base64,${base64Audio}`);
-    audio.playbackRate = Math.max(0.75, Math.min(1.4, opts.speed));
+    const { base64Audio, mimeType, provider, voiceName, ttsModel } = await resp.json();
+    const safeMime = typeof mimeType === 'string' && mimeType.startsWith('audio/') ? mimeType.split(';')[0] : 'audio/wav';
+    const audio = new Audio(`data:${safeMime};base64,${base64Audio}`);
+    // Fish Audio natively generates prosody at opts.speed; keep HTML playbackRate at 1.0 to avoid double-speeding
+    audio.playbackRate = provider === 'fish_audio' ? 1.0 : Math.max(0.75, Math.min(1.4, opts.speed));
     audio.volume = Math.max(0, Math.min(1, opts.volume));
     this.currentAudio = audio;
 
@@ -77,18 +80,21 @@ class ArmanaVoiceController {
       const source = this.audioCtx.createMediaElementSource(audio);
       analyser = this.audioCtx.createAnalyser();
       analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.65;
       source.connect(analyser);
       analyser.connect(this.audioCtx.destination);
       dataArray = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
     } catch {
-      // Fallback: animated synthetic amplitude if MediaElementAudioSource fails
+      // Fallback: smooth synthetic envelope if MediaElementAudioSource is unavailable
     }
 
     const pumpAmplitude = () => {
       if (!this.currentAudio || this.currentAudio.paused || this.currentAudio.ended) {
+        this.smoothedAmp = 0;
         opts.onMouthAmplitude?.(0);
         return;
       }
+      let targetAmp = 0;
       if (analyser && dataArray) {
         analyser.getByteTimeDomainData(dataArray);
         let sum = 0;
@@ -97,38 +103,45 @@ class ArmanaVoiceController {
           sum += v * v;
         }
         const rms = Math.sqrt(sum / dataArray.length);
-        opts.onMouthAmplitude?.(Math.min(1, rms * 4.5));
+        targetAmp = Math.min(1, rms * 4.8);
       } else {
-        opts.onMouthAmplitude?.(0.35 + Math.random() * 0.45);
+        targetAmp = 0.28 + Math.sin(performance.now() * 0.018) * 0.25 + Math.random() * 0.2;
       }
+      this.smoothedAmp = this.smoothedAmp * 0.58 + targetAmp * 0.42;
+      opts.onMouthAmplitude?.(this.smoothedAmp);
       this.rafId = requestAnimationFrame(pumpAmplitude);
     };
 
-    return new Promise<void>((resolve) => {
+    const meta = { provider: String(provider || 'gemini_tts'), voiceName: String(voiceName || opts.voiceName), ttsModel: String(ttsModel || opts.ttsModel) };
+
+    return new Promise((resolve) => {
       audio.onplay = () => {
-        opts.onStart?.();
+        opts.onStart?.(meta);
         this.rafId = requestAnimationFrame(pumpAmplitude);
       };
       audio.onended = () => {
         if (this.rafId !== null) cancelAnimationFrame(this.rafId);
         this.rafId = null;
+        this.smoothedAmp = 0;
         this.currentAudio = null;
         opts.onMouthAmplitude?.(0);
         opts.onEnd?.();
-        resolve();
+        resolve(meta);
       };
       audio.onerror = () => {
         if (this.rafId !== null) cancelAnimationFrame(this.rafId);
         this.rafId = null;
+        this.smoothedAmp = 0;
         this.currentAudio = null;
         opts.onMouthAmplitude?.(0);
         opts.onEnd?.();
-        resolve();
+        resolve(meta);
       };
       audio.play().catch(() => {
+        this.smoothedAmp = 0;
         opts.onMouthAmplitude?.(0);
         opts.onEnd?.();
-        resolve();
+        resolve(meta);
       });
     });
   }

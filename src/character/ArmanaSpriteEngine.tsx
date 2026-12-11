@@ -1,8 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import type { ExpressionId } from '../shared/types';
-import { EXPRESSION_CATALOG, REFERENCE_SPRITES } from './expressionCatalog';
-import { useTransparentSprites } from './useTransparentSprite';
+import { EXPRESSION_CATALOG, REFERENCE_SPRITES, ReferencePose } from './expressionCatalog';
 
 interface ArmanaSpriteEngineProps {
   expression: ExpressionId;
@@ -18,52 +17,25 @@ interface ArmanaSpriteEngineProps {
   className?: string;
 }
 
-const SPRITE_SOURCES = {
-  normal: REFERENCE_SPRITES.normal.src,
-  hmph: REFERENCE_SPRITES.hmph.src,
-  happy: REFERENCE_SPRITES.happy.src,
-};
+const POSE_ORDER: ReferencePose[] = ['normal', 'shy', 'hmph', 'annoyed', 'pointing', 'sad'];
 
 export const ArmanaSpriteEngine: React.FC<ArmanaSpriteEngineProps> = ({
   expression,
   scale = 1,
   animationIntensity = 'medium',
-  autoBlink = true,
   isSpeaking = false,
   mouthOpen = 0,
   sleepMode = false,
-  isListening = false,
   onPoke,
   onContextMenu,
   className = '',
 }) => {
   const effectiveExpression: ExpressionId = sleepMode ? 'sleepy' : expression;
   const spec = EXPRESSION_CATALOG[effectiveExpression] || EXPRESSION_CATALOG.neutral;
-  const sprites = useTransparentSprites(SPRITE_SOURCES);
 
-  const [isBlinking, setIsBlinking] = useState(false);
-
-  // Natural automatic blinking when eyes are open (Normal pose)
-  useEffect(() => {
-    if (!autoBlink || spec.pose !== 'normal' || effectiveExpression === 'blinking' || sleepMode) {
-      setIsBlinking(effectiveExpression === 'blinking' || sleepMode);
-      return;
-    }
-
-    let timeoutId: number;
-    const scheduleBlink = () => {
-      const nextMs = 2600 + Math.random() * 3400;
-      timeoutId = window.setTimeout(() => {
-        setIsBlinking(true);
-        window.setTimeout(() => {
-          setIsBlinking(false);
-          scheduleBlink();
-        }, 135);
-      }, nextMs);
-    };
-    scheduleBlink();
-    return () => window.clearTimeout(timeoutId);
-  }, [autoBlink, spec.pose, effectiveExpression, sleepMode]);
+  const [pokeNonce, setPokeNonce] = useState(0);
+  const [parallax, setParallax] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const stageRef = useRef<HTMLDivElement | null>(null);
 
   const breatheClass =
     animationIntensity === 'low'
@@ -72,200 +44,85 @@ export const ArmanaSpriteEngine: React.FC<ArmanaSpriteEngineProps> = ({
       ? 'armana-breathe-high'
       : 'armana-breathe-medium';
 
-  const spriteSrc = sprites[spec.pose] || SPRITE_SOURCES[spec.pose];
+  const clampedMouth = Math.max(0, Math.min(1, mouthOpen));
+  const speakingBounce = isSpeaking ? Math.min(clampedMouth * 5, 4.5) : 0;
 
-  // Calibrated anchor coordinates per reference sprite
-  const faceAnchors = useMemo(() => {
-    if (spec.pose === 'hmph') {
-      return {
-        blushLeft: { left: '29%', top: '34%' },
-        blushRight: null,
-        mouth: { left: '28%', top: '39%' },
-        eyes: null, // HMPH reference already has eyes closed
-        emote: { left: '60%', top: '12%' },
-      };
-    }
-    if (spec.pose === 'happy') {
-      return {
-        blushLeft: { left: '40%', top: '39%' },
-        blushRight: { left: '53%', top: '39%' },
-        mouth: { left: '46.5%', top: '42%' },
-        eyes: null, // Happy reference already has cheerful closed-eye arcs
-        emote: { left: '66%', top: '14%' },
-      };
-    }
-    // Normal reference (image_cbf16c60.png)
-    return {
-      blushLeft: { left: '41%', top: '20.5%' },
-      blushRight: { left: '54%', top: '21%' },
-      mouth: { left: '48.2%', top: '23.8%' },
-      eyes: { left: '47.5%', top: '17.2%' },
-      emote: { left: '64%', top: '6%' },
-    };
-  }, [spec.pose]);
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!stageRef.current) return;
+    const rect = stageRef.current.getBoundingClientRect();
+    const nx = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
+    const ny = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
+    setParallax({ x: nx * 3, y: ny * 2 });
+  };
 
-  const speakingBounce = isSpeaking ? Math.min(mouthOpen * 3.5, 3) : 0;
+  const handlePointerLeave = () => {
+    setParallax({ x: 0, y: 0 });
+  };
+
+  const handleClick = () => {
+    setPokeNonce((n) => n + 1);
+    onPoke?.();
+  };
 
   return (
     <div
-      onClick={onPoke}
+      ref={stageRef}
+      onClick={handleClick}
       onContextMenu={onContextMenu}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
       style={{
         transform: `scale(${scale})`,
         transformOrigin: 'bottom center',
       }}
       className={`relative select-none cursor-grab active:cursor-grabbing ${className}`}
-      title="Armana — Click to interact, drag to position, right-click for menu"
+      title="Armana — Click to interact, drag to move, right-click for desktop controls"
     >
       <motion.div
-        key={spec.pose}
-        initial={{ opacity: 0.85, scale: 0.985, y: 4 }}
         animate={{
-          opacity: sleepMode ? 0.88 : 1,
-          scale: 1,
-          y: -speakingBounce,
+          opacity: sleepMode ? 0.85 : 1,
+          x: parallax.x,
+          y: parallax.y - speakingBounce,
           rotate: spec.headTiltDeg || 0,
+          scale: pokeNonce > 0 ? [1, 0.98, 1.015, 1] : 1,
         }}
-        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+        transition={{
+          type: 'spring',
+          stiffness: 260,
+          damping: 22,
+          mass: 0.7,
+        }}
         className={`relative w-[300px] h-[390px] flex items-end justify-center ${breatheClass}`}
       >
-        {/* Subtle aura only when actively listening with microphone */}
-        {isListening && (
-          <div
-            aria-hidden="true"
-            className="absolute inset-x-10 bottom-4 h-12 rounded-full bg-rose-400/25 blur-xl pointer-events-none"
-          />
-        )}
+        {/* Pure, untouched Natsuki sprites switched by speech and feelings */}
+        {POSE_ORDER.map((poseKey) => {
+          const isActive = spec.pose === poseKey;
+          const poseSrc = REFERENCE_SPRITES[poseKey].src;
+          const poseTransformClass =
+            poseKey === 'hmph'
+              ? 'scale-[1.03] origin-bottom'
+              : poseKey === 'annoyed'
+              ? 'scale-[1.02] origin-bottom'
+              : poseKey === 'sad'
+              ? 'scale-[0.94] origin-bottom'
+              : 'scale-100 origin-bottom';
 
-        {/* Primary Reference Character Sprite */}
-        <img
-          src={spriteSrc}
-          alt={`Armana (${spec.label})`}
-          draggable={false}
-          referrerPolicy="no-referrer"
-          className={`w-full h-full object-contain pointer-events-none drop-shadow-[0_14px_26px_rgba(0,0,0,0.45)] transition-[filter] duration-200 ${
-            spec.sadTint ? 'saturate-75 brightness-95' : ''
-          } ${spec.pose === 'hmph' ? 'scale-[0.94] origin-bottom' : ''}`}
-        />
-
-        {/* Expressive Blush Overlay */}
-        {spec.blushIntensity > 0.15 && (
-          <>
-            <div
-              aria-hidden="true"
+          return (
+            <img
+              key={poseKey}
+              src={poseSrc}
+              alt={poseKey === spec.pose ? `Armana (${spec.label})` : ''}
+              aria-hidden={poseKey !== spec.pose}
+              draggable={false}
+              referrerPolicy="no-referrer"
               style={{
-                left: faceAnchors.blushLeft.left,
-                top: faceAnchors.blushLeft.top,
-                opacity: spec.blushIntensity * 0.72,
+                opacity: isActive ? 1 : 0,
+                transform: isActive ? 'translate3d(0,0,0)' : 'translate3d(0,4px,0) scale(0.99)',
               }}
-              className="absolute w-7 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-400/70 blur-[3px] pointer-events-none transition-opacity duration-200"
+              className={`absolute inset-0 w-full h-full object-contain object-bottom pointer-events-none drop-shadow-[0_14px_26px_rgba(0,0,0,0.45)] transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${poseTransformClass}`}
             />
-            {faceAnchors.blushRight && (
-              <div
-                aria-hidden="true"
-                style={{
-                  left: faceAnchors.blushRight.left,
-                  top: faceAnchors.blushRight.top,
-                  opacity: spec.blushIntensity * 0.72,
-                }}
-                className="absolute w-7 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-400/70 blur-[3px] pointer-events-none transition-opacity duration-200"
-              />
-            )}
-          </>
-        )}
-
-        {/* Natural Blinking / Sleepy Eyelids (Normal Pose) */}
-        {faceAnchors.eyes && isBlinking && (
-          <div
-            aria-hidden="true"
-            style={{
-              left: faceAnchors.eyes.left,
-              top: faceAnchors.eyes.top,
-            }}
-            className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center gap-4 pointer-events-none"
-          >
-            <span className="block w-5 h-1.5 rounded-full bg-[#3A2229] rotate-[-4deg]" />
-            <span className="block w-5 h-1.5 rounded-full bg-[#3A2229] rotate-[4deg]" />
-          </div>
-        )}
-
-        {/* Puffing Cheeks Tint */}
-        {spec.puffCheeks && (
-          <div
-            aria-hidden="true"
-            style={{ left: faceAnchors.mouth.left, top: faceAnchors.mouth.top }}
-            className="absolute w-4 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-rose-300/65 blur-[1px] pointer-events-none"
-          />
-        )}
-
-        {/* Audio-Reactive Lip-Sync Mouth Animation */}
-        {isSpeaking && mouthOpen > 0.08 && (
-          <div
-            aria-hidden="true"
-            style={{
-              left: faceAnchors.mouth.left,
-              top: faceAnchors.mouth.top,
-              height: `${Math.max(4, Math.round(mouthOpen * 11))}px`,
-              width: `${Math.max(6, Math.round(6 + mouthOpen * 5))}px`,
-            }}
-            className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#9E3D52] border border-[#5A202E]/60 pointer-events-none transition-transform duration-75"
-          />
-        )}
-
-        {/* Anime Emote Overlays (Anger Vein, Sweatdrop, Sparkles, Sleepy Zzz, Question, Exclamation, Thinking) */}
-        <div
-          aria-hidden="true"
-          style={{ left: faceAnchors.emote.left, top: faceAnchors.emote.top }}
-          className="absolute pointer-events-none"
-        >
-          {spec.angerVein && (
-            <svg width="24" height="24" viewBox="0 0 24 24" className="text-rose-500 drop-shadow">
-              <path
-                d="M4 9 C7 9, 9 7, 9 4 M20 9 C17 9, 15 7, 15 4 M4 15 C7 15, 9 17, 9 20 M20 15 C17 15, 15 17, 15 20"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                fill="none"
-              />
-            </svg>
-          )}
-          {spec.sweatdrop && (
-            <svg width="20" height="26" viewBox="0 0 20 26" className="text-sky-300 drop-shadow">
-              <path
-                d="M10 2 C10 2 17 12 17 17 A7 7 0 1 1 3 17 C3 12 10 2 10 2 Z"
-                fill="currentColor"
-                stroke="#0284C7"
-                strokeWidth="1.5"
-              />
-            </svg>
-          )}
-          {spec.sparkles && (
-            <svg width="28" height="28" viewBox="0 0 28 28" className="text-amber-300 drop-shadow">
-              <path
-                d="M14 2 L16.2 10.5 L24 13 L16.2 15.5 L14 24 L11.8 15.5 L4 13 L11.8 10.5 Z"
-                fill="currentColor"
-              />
-            </svg>
-          )}
-          {spec.sleepyZzz && (
-            <div className="armana-zzz font-display font-bold text-indigo-200 text-sm tracking-tight drop-shadow">
-              Zzz
-            </div>
-          )}
-          {spec.questionMark && (
-            <span className="font-display font-extrabold text-xl text-amber-300 drop-shadow">?</span>
-          )}
-          {spec.exclamationMark && (
-            <span className="font-display font-extrabold text-xl text-rose-400 drop-shadow">!</span>
-          )}
-          {spec.thinkingDots && (
-            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-slate-900/75 border border-white/10">
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-300 animate-bounce" />
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-300 animate-bounce [animation-delay:120ms]" />
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-300 animate-bounce [animation-delay:240ms]" />
-            </div>
-          )}
-        </div>
+          );
+        })}
       </motion.div>
     </div>
   );

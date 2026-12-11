@@ -41,6 +41,7 @@ export async function synthesizeWithFishAudio(options: {
 
   const response = await fetch('https://api.fish.audio/v1/tts', {
     method: 'POST',
+    signal: AbortSignal.timeout(18000),
     headers: {
       Authorization: `Bearer ${apiKey.trim()}`,
       'Content-Type': 'application/json',
@@ -63,11 +64,14 @@ export async function synthesizeWithFishAudio(options: {
   }
 
   const arrayBuf = await response.arrayBuffer();
+  if (arrayBuf.byteLength === 0) {
+    throw new Error('Fish Audio TTS returned an empty audio stream.');
+  }
   const base64Audio = Buffer.from(arrayBuf).toString('base64');
 
   return {
     base64Audio,
-    mimeType: 'audio/wav',
+    mimeType: response.headers.get('content-type') || 'audio/wav',
     referenceId,
     model,
   };

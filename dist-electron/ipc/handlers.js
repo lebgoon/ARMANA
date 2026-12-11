@@ -25,18 +25,15 @@ export function registerIpcHandlers(ctx) {
         const target = screen.getAllDisplays().find((d) => d.id === displayId);
         if (!target)
             return false;
-        const bounds = win.getBounds();
-        const x = target.workArea.x + target.workArea.width - bounds.width - 36;
-        const y = target.workArea.y + target.workArea.height - bounds.height - 24;
-        win.setPosition(x, y);
-        saveWindowBounds(app.getPath('userData'), { x, y, displayId });
+        win.setBounds(target.workArea);
+        saveWindowBounds(app.getPath('userData'), { displayId });
         return true;
     });
     ipcMain.handle('armana:set-always-on-top', (_event, enabled) => {
         const win = ctx.getCompanionWindow();
         if (!win || win.isDestroyed())
             return false;
-        win.setAlwaysOnTop(enabled, 'screen-saver');
+        win.setAlwaysOnTop(enabled, 'floating');
         saveWindowBounds(app.getPath('userData'), { alwaysOnTop: enabled });
         return true;
     });
@@ -48,6 +45,12 @@ export function registerIpcHandlers(ctx) {
         saveWindowBounds(app.getPath('userData'), { clickThrough: enabled });
         return true;
     });
+    ipcMain.on('armana:set-hover-passthrough', (_event, ignore) => {
+        const win = ctx.getCompanionWindow();
+        if (!win || win.isDestroyed())
+            return;
+        win.setIgnoreMouseEvents(Boolean(ignore), { forward: true });
+    });
     ipcMain.on('armana:window-drag-delta', (_event, deltaX, deltaY) => {
         const win = ctx.getCompanionWindow();
         if (!win || win.isDestroyed())
@@ -58,7 +61,7 @@ export function registerIpcHandlers(ctx) {
     ipcMain.handle('armana:minimize-companion', () => {
         const win = ctx.getCompanionWindow();
         if (win && !win.isDestroyed())
-            win.minimize();
+            win.hide();
     });
     ipcMain.handle('armana:toggle-companion-visible', () => {
         return ctx.toggleCompanionVisible();

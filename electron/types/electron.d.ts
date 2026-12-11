@@ -29,6 +29,9 @@ declare module 'electron' {
     skipTaskbar?: boolean;
     hasShadow?: boolean;
     resizable?: boolean;
+    minimizable?: boolean;
+    maximizable?: boolean;
+    fullscreenable?: boolean;
     show?: boolean;
     backgroundColor?: string;
     icon?: string | NativeImage;
@@ -111,6 +114,7 @@ declare module 'electron' {
     quit(): void;
     exit(exitCode?: number): void;
     getPath(name: 'home' | 'appData' | 'userData' | 'desktop' | 'documents' | 'downloads'): string;
+    getAppPath(): string;
     getVersion(): string;
     setLoginItemSettings(settings: {
       openAtLogin: boolean;
@@ -121,6 +125,9 @@ declare module 'electron' {
     getLoginItemSettings(options?: { path?: string; args?: string[] }): { openAtLogin: boolean };
     whenReady(): Promise<void>;
     on(event: string, listener: (...args: unknown[]) => void): void;
+    commandLine: {
+      appendSwitch(switchName: string, value?: string): void;
+    };
   };
 
   export const ipcMain: {
@@ -153,6 +160,7 @@ declare module 'electron' {
     getAllDisplays(): Display[];
     getDisplayMatching(rect: Rectangle): Display;
     getCursorScreenPoint(): { x: number; y: number };
+    on(event: string, listener: (...args: unknown[]) => void): void;
   };
 
   export const shell: {

@@ -14,7 +14,8 @@ export function setWindowsStartupEnabled(enabled: boolean): StartupStatus {
   if (process.platform === 'win32' || process.platform === 'darwin') {
     app.setLoginItemSettings({
       openAtLogin: enabled,
-      openAsHidden: true,
+      openAsHidden: false,
+      ...(app.isPackaged ? { path: process.execPath } : {}),
       args: ['--startup'],
     });
   }
@@ -25,7 +26,10 @@ export function getWindowsStartupStatus(): StartupStatus {
   let openAtLogin = false;
   try {
     if (process.platform === 'win32' || process.platform === 'darwin') {
-      const settings = app.getLoginItemSettings({ args: ['--startup'] });
+      const settings = app.getLoginItemSettings({
+        ...(app.isPackaged ? { path: process.execPath } : {}),
+        args: ['--startup'],
+      });
       openAtLogin = Boolean(settings.openAtLogin);
     }
   } catch {

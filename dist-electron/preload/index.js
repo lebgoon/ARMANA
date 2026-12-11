@@ -6,6 +6,7 @@ const armanaElectronApi = {
     moveToDisplay: (displayId) => ipcRenderer.invoke('armana:move-to-display', displayId),
     setAlwaysOnTop: (enabled) => ipcRenderer.invoke('armana:set-always-on-top', enabled),
     setClickThrough: (enabled) => ipcRenderer.invoke('armana:set-click-through', enabled),
+    setHoverPassthrough: (ignore) => ipcRenderer.send('armana:set-hover-passthrough', ignore),
     dragWindowDelta: (dx, dy) => ipcRenderer.send('armana:window-drag-delta', dx, dy),
     minimizeCompanion: () => ipcRenderer.invoke('armana:minimize-companion'),
     toggleCompanionVisible: () => ipcRenderer.invoke('armana:toggle-companion-visible'),

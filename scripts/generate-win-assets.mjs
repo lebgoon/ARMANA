@@ -116,6 +116,19 @@ function createSidebarBmp() {
   return Buffer.concat([header, body]);
 }
 
-fs.writeFileSync(path.join(buildDir, 'icon.ico'), createArmanaIco());
-fs.writeFileSync(path.join(buildDir, 'sidebar.bmp'), createSidebarBmp());
-console.log('Generated Windows installer icon.ico and sidebar.bmp in build/');
+const icoPath = path.join(buildDir, 'icon.ico');
+const sidebarPath = path.join(buildDir, 'sidebar.bmp');
+
+if (!fs.existsSync(icoPath) || fs.statSync(icoPath).size < 16384) {
+  fs.writeFileSync(icoPath, createArmanaIco());
+  console.log('Generated fallback icon.ico in build/');
+} else {
+  console.log('Using bundled Natsuki desktop icon in build/icon.ico');
+}
+
+if (!fs.existsSync(sidebarPath) || fs.statSync(sidebarPath).size < 4096) {
+  fs.writeFileSync(sidebarPath, createSidebarBmp());
+  console.log('Generated fallback sidebar.bmp in build/');
+} else {
+  console.log('Using bundled Natsuki NSIS sidebar in build/sidebar.bmp');
+}

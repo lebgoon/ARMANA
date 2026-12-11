@@ -6,8 +6,8 @@
 
 ## Key Features
 
-- **Transparent Always-on-Top Desktop Character**: Frameless, draggable, resizable Electron window with multi-monitor memory, click-through mode, hide/show controls, system tray menu, and independent speech bubble positioning.
-- **22 Contextual Facial Expressions**: Driven dynamically by conversational context across **Normal**, **Tsundere (Signature HMPH)**, and **Expressive** states with automatic blinking and real-time audio lip-sync.
+- **Lives Directly on the Windows Desktop**: Full-screen transparent, taskbar-free (`skipTaskbar`) Electron desktop overlay where empty transparent space lets you click Windows desktop icons and apps underneath, while Armana and her draggable speech bubble remain interactive with system tray controls.
+- **6 Expressive Natsuki Sprites Across 22 States**: Driven dynamically by conversational context across **Normal**, **Shy**, **HMPH**, **Annoyed Glare**, **Pointing**, and **Sad** visual states with smooth breathing, crossfades, and speaking bounce.
 - **Configurable Tsundere Personality Engine**: 4 intensity levels (`Subtle`, `Normal`, `Strong`, `Maximum`), adjustable catchphrase cadence, flustered compliment reactions, and customizable Windows startup greetings.
 - **Anime Voice Pipeline (Fish Audio Natsuki + Gemini TTS + Gemini 4 Live)**:
   - Primary speech synthesis powered by **Fish Audio** (`s3-pro` / `s1`) using Natsuki voice reference `66266e76119b49fa9b377913bd63d40c`, with automatic **Gemini TTS** (`gemini-3.8-flash-lite-tts` / `gemini-3.8-flash-tts`) fallback across 8 emotional vocal styles (`normal`, `happy`, `annoyed`, `embarrassed`, `angry`, `sleepy`, `excited`, `whispering`).
@@ -116,8 +116,8 @@ release/ARMANA-Setup.exe
 
 ### Installer Capabilities (`electron-builder.yml`)
 - Installs cleanly on Windows x64 (`asInvoker`, custom install directory supported)
-- Creates **Desktop Shortcut** and **Start Menu Shortcut**
-- Registers optional **Start with Windows** login launch (`--startup`)
+- Always creates the custom **Natsuki Desktop Icon** (`build/icon.ico`) and **Start Menu Shortcut**
+- Auto-registers **Start Automatically with Windows** (`--startup`) on first launch so Armana appears right on your desktop every time Windows boots
 - Includes full Windows **Uninstaller**
 
 ---

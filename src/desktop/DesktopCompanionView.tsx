@@ -47,6 +47,7 @@ interface DesktopCompanionViewProps {
   onRefreshHistory: () => void;
   onRefreshLogs: () => void;
   geminiConfigured: boolean;
+  fishAudioConfigured: boolean;
 }
 
 export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
@@ -58,6 +59,7 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
   onRefreshHistory,
   onRefreshLogs,
   geminiConfigured,
+  fishAudioConfigured,
 }) => {
   const isElectron = isElectronRuntime();
   const bridge = getElectronBridge();
@@ -78,12 +80,20 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
   const [interimTranscript, setInterimTranscript] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [groundingLinks, setGroundingLinks] = useState<Array<{ title: string; uri: string }>>([]);
+  const [openedUrls, setOpenedUrls] = useState<string[]>([]);
+  const [activeVoiceLabel, setActiveVoiceLabel] = useState<string | null>(null);
   const [pendingActions, setPendingActions] = useState<PendingAutomationAction[]>([]);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
 
   const liveSessionRef = useRef<GeminiLiveVoiceSession | null>(null);
   const transcribeSessionRef = useRef<LiveTranscribeSession | null>(null);
+  const charWrapRef = useRef<HTMLDivElement | null>(null);
+  const bubbleWrapRef = useRef<HTMLDivElement | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const summonRef = useRef<HTMLDivElement | null>(null);
+  const clickBannerRef = useRef<HTMLDivElement | null>(null);
+  const lastPassthroughRef = useRef<boolean | null>(null);
   const charDragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false,
     startX: 0,
@@ -115,16 +125,25 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
         ttsModel: s.voice.ttsModel,
         speed: s.voice.speed,
         volume: s.voice.volume,
-        onStart: () => setIsSpeaking(true),
+        onStart: (meta) => {
+          setIsSpeaking(true);
+          if (meta?.provider === 'fish_audio') {
+            setActiveVoiceLabel('Fish Audio · Natsuki');
+          } else if (meta?.voiceName) {
+            setActiveVoiceLabel(`Gemini TTS · ${meta.voiceName}`);
+          }
+        },
         onMouthAmplitude: (amp) => setMouthOpen(amp),
         onEnd: () => {
           setIsSpeaking(false);
           setMouthOpen(0);
+          setActiveVoiceLabel(null);
         },
       });
     } catch {
       setIsSpeaking(false);
       setMouthOpen(0);
+      setActiveVoiceLabel(null);
     }
   }, []);
 
@@ -185,6 +204,60 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
     };
   }, []);
 
+  // Desktop-native transparent passthrough: empty background passes clicks directly to Windows desktop icons & apps
+  useEffect(() => {
+    if (!isElectron || !bridge) return;
+
+    const hitElement = (el: HTMLElement | null, clientX: number, clientY: number, pad = 10) => {
+      if (!el) return false;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return false;
+      return (
+        clientX >= rect.left - pad &&
+        clientX <= rect.right + pad &&
+        clientY >= rect.top - pad &&
+        clientY <= rect.bottom + pad
+      );
+    };
+
+    const updatePassthrough = (ignore: boolean) => {
+      if (lastPassthroughRef.current === ignore) return;
+      lastPassthroughRef.current = ignore;
+      bridge.setHoverPassthrough(ignore);
+    };
+
+    const handleCursorMove = (e: MouseEvent) => {
+      const s = settingsRef.current;
+      const isDragging = charDragRef.current.active || bubbleDragRef.current.active;
+
+      if (s.desktop.clickThrough) {
+        const overUnlockBanner = hitElement(clickBannerRef.current, e.clientX, e.clientY, 6);
+        updatePassthrough(!overUnlockBanner);
+        return;
+      }
+
+      if (isDragging || contextMenu) {
+        updatePassthrough(false);
+        return;
+      }
+
+      const overInteractive =
+        hitElement(charWrapRef.current, e.clientX, e.clientY, 12) ||
+        hitElement(bubbleWrapRef.current, e.clientX, e.clientY, 10) ||
+        hitElement(contextMenuRef.current, e.clientX, e.clientY, 8) ||
+        hitElement(summonRef.current, e.clientX, e.clientY, 8);
+
+      updatePassthrough(!overInteractive);
+    };
+
+    window.addEventListener('mousemove', handleCursorMove, { passive: true });
+    window.addEventListener('pointermove', handleCursorMove, { passive: true });
+    return () => {
+      window.removeEventListener('mousemove', handleCursorMove);
+      window.removeEventListener('pointermove', handleCursorMove);
+    };
+  }, [bridge, contextMenu, isElectron]);
+
   const handleSendMessage = async (overrideText?: string) => {
     const text = (overrideText ?? inputText).trim();
     if (!text || isStreaming) return;
@@ -192,6 +265,7 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
     if (!overrideText) setInputText('');
     setErrorBanner(null);
     setGroundingLinks([]);
+    setOpenedUrls([]);
     setIsStreaming(true);
     setExpression('thinking');
     voiceController.stopSpeaking();
@@ -262,6 +336,14 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
               prev.some((p) => p.id === act.id) ? prev : [act, ...prev]
             );
           }
+          if (payload.toolActivity?.openUrl) {
+            const url = String(payload.toolActivity.openUrl);
+            if (bridge) {
+              bridge.openExternalUrl(url).catch(() => {});
+            } else {
+              setOpenedUrls((prev) => (prev.includes(url) ? prev : [url, ...prev]));
+            }
+          }
           if (payload.chunk) {
             finalMessageText = payload.chunk;
             setBubbleText(payload.chunk);
@@ -275,10 +357,23 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
         }
       }
 
+      const emotionFallbackExpr: Partial<Record<VoiceEmotion, ExpressionId>> = {
+        embarrassed: 'embarrassed',
+        annoyed: 'annoyed',
+        angry: 'slightly_angry',
+        excited: 'excited',
+        sleepy: 'sleepy',
+        whispering: 'sad',
+      };
+      const resolvedExpr =
+        finalExpr === 'neutral' && emotionFallbackExpr[finalEmotion]
+          ? emotionFallbackExpr[finalEmotion]!
+          : finalExpr;
+
       if (finalMessageText) {
         speakResponse(finalMessageText, finalEmotion);
       }
-      setExpression(finalExpr);
+      setExpression(resolvedExpr);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Something went wrong.');
       setExpression('confused');
@@ -409,8 +504,15 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
 
   const toggleClickThrough = () => {
     const next = !settings.desktop.clickThrough;
+    lastPassthroughRef.current = next;
     bridge?.setClickThrough(next);
     onUpdateSettings({ ...settings, desktop: { ...settings.desktop, clickThrough: next } });
+  };
+
+  const toggleAlwaysOnTop = () => {
+    const next = !settings.desktop.alwaysOnTop;
+    bridge?.setAlwaysOnTop(next);
+    onUpdateSettings({ ...settings, desktop: { ...settings.desktop, alwaysOnTop: next } });
   };
 
   const toggleMute = () => {
@@ -426,9 +528,18 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
     triggerQuickReaction(next ? 'sleep' : 'wake');
   };
 
-  // Drag handlers for Character & Bubble independently (or whole Electron window when dragged by handle)
-  const onCharacterPointerDown = (e: React.PointerEvent) => {
+  const adjustScale = (delta: number) => {
+    const nextScale = Number(Math.max(0.65, Math.min(1.45, settings.character.scale + delta)).toFixed(2));
+    onUpdateSettings({
+      ...settings,
+      character: { ...settings.character, scale: nextScale },
+    });
+  };
+
+  // Drag handlers for Character & Bubble independently (with pointer capture for smooth tracking)
+  const onCharacterPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (settings.desktop.clickThrough || e.button !== 0) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
     charDragRef.current = {
       active: true,
       startX: e.clientX,
@@ -438,8 +549,9 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
     };
   };
 
-  const onBubblePointerDown = (e: React.PointerEvent) => {
+  const onBubblePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (settings.desktop.clickThrough || e.button !== 0) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
     bubbleDragRef.current = {
       active: true,
       startX: e.clientX,
@@ -454,30 +566,28 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
       if (charDragRef.current.active) {
         const dx = e.clientX - charDragRef.current.startX;
         const dy = e.clientY - charDragRef.current.startY;
-        if (isElectron && e.shiftKey) {
-          bridge?.dragWindowDelta(dx, dy);
-          charDragRef.current.startX = e.clientX;
-          charDragRef.current.startY = e.clientY;
-        } else {
-          onUpdateSettings({
-            ...settingsRef.current,
-            character: {
-              ...settingsRef.current.character,
-              characterX: Math.max(0, charDragRef.current.origX + dx),
-              characterY: Math.max(0, charDragRef.current.origY + dy),
-            },
-          });
-        }
-      }
-      if (bubbleDragRef.current.active) {
-        const dx = e.clientX - bubbleDragRef.current.startX;
-        const dy = e.clientY - bubbleDragRef.current.startY;
+        const maxX = Math.max(80, window.innerWidth - 220);
+        const maxY = Math.max(80, window.innerHeight - 240);
         onUpdateSettings({
           ...settingsRef.current,
           character: {
             ...settingsRef.current.character,
-            bubbleX: Math.max(0, bubbleDragRef.current.origX + dx),
-            bubbleY: Math.max(0, bubbleDragRef.current.origY + dy),
+            characterX: Math.min(maxX, Math.max(0, charDragRef.current.origX + dx)),
+            characterY: Math.min(maxY, Math.max(0, charDragRef.current.origY + dy)),
+          },
+        });
+      }
+      if (bubbleDragRef.current.active) {
+        const dx = e.clientX - bubbleDragRef.current.startX;
+        const dy = e.clientY - bubbleDragRef.current.startY;
+        const maxX = Math.max(80, window.innerWidth - 360);
+        const maxY = Math.max(80, window.innerHeight - 180);
+        onUpdateSettings({
+          ...settingsRef.current,
+          character: {
+            ...settingsRef.current.character,
+            bubbleX: Math.min(maxX, Math.max(0, bubbleDragRef.current.origX + dx)),
+            bubbleY: Math.min(maxY, Math.max(0, bubbleDragRef.current.origY + dy)),
           },
         });
       }
@@ -492,7 +602,7 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
-  }, [bridge, isElectron, onUpdateSettings]);
+  }, [onUpdateSettings]);
 
   const bgClass = isElectron
     ? 'bg-transparent'
@@ -510,17 +620,14 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
       className={`relative w-full h-full overflow-hidden select-none ${bgClass}`}
       onClick={() => setContextMenu(null)}
     >
-      {/* Top Desktop Companion Control Strip (only subtle floating bar when not hidden) */}
+      {/* 3-Zone Top Bar in Browser Preview */}
       {!isElectron && (
-        <header className="relative z-20 flex items-center justify-between gap-8 px-6 py-3.5 border-b border-white/10 bg-[#0B0D13]/80 backdrop-blur-md">
-          <div className="flex items-center gap-3 whitespace-nowrap shrink-0">
-            <span className="font-display text-base font-bold tracking-tight text-white">ARMANA</span>
-            <span className="text-xs text-slate-400">
-              Desktop Companion · {exprSpec.label}
-            </span>
-          </div>
+        <header className="relative z-20 flex items-center justify-between gap-8 px-6 py-3.5 border-b border-white/10 bg-[#0B0D13]/90 backdrop-blur-md">
+          <span className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0">
+            ARMANA
+          </span>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm text-slate-300">
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-300">
             <button
               onClick={() => triggerQuickReaction('startup')}
               className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -539,23 +646,17 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
             >
               Python Project
             </button>
-            <button
-              onClick={() => handleSendMessage('Check my current system info and disk space.')}
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              PC Diagnostics
-            </button>
-          </nav>
-
-          <div className="flex items-center gap-3 shrink-0">
             {onOpenWebsite && (
               <button
                 onClick={onOpenWebsite}
-                className="px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Downloads &amp; README
               </button>
             )}
+          </nav>
+
+          <div className="flex items-center shrink-0">
             <button
               onClick={onOpenStudio}
               className="flex items-center gap-2 px-4 py-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
@@ -569,7 +670,7 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
 
       {/* Hidden / Minimized Dock Pill when user hides Armana */}
       {!settings.desktop.companionVisible && (
-        <div className="absolute bottom-6 right-6 z-40">
+        <div ref={summonRef} className="absolute bottom-6 right-6 z-40">
           <button
             onClick={() =>
               onUpdateSettings({
@@ -587,7 +688,10 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
 
       {/* Click-through unlock indicator */}
       {settings.desktop.clickThrough && (
-        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2 rounded-lg bg-slate-900/95 border border-rose-400/40 text-xs text-slate-200 shadow-lg">
+        <div
+          ref={clickBannerRef}
+          className="absolute top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2 rounded-lg bg-slate-900/95 border border-rose-400/40 text-xs text-slate-200 shadow-lg"
+        >
           <span>Click-through mode is active</span>
           <button
             onClick={toggleClickThrough}
@@ -600,9 +704,10 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
 
       {/* Main Desktop Stage Area */}
       {settings.desktop.companionVisible && (
-        <div className="relative w-full h-[calc(100%-60px)]">
+        <div className={isElectron ? 'relative w-full h-full' : 'relative w-full h-[calc(100%-60px)]'}>
           {/* Draggable Character Layer */}
           <div
+            ref={charWrapRef}
             onPointerDown={onCharacterPointerDown}
             style={{
               left: `${settings.character.characterX}px`,
@@ -630,6 +735,7 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
 
           {/* Independently Draggable Speech Bubble + Conversation Panel */}
           <div
+            ref={bubbleWrapRef}
             style={{
               left: `${settings.character.bubbleX}px`,
               top: `${settings.character.bubbleY}px`,
@@ -643,14 +749,20 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
               onPointerDown={onBubblePointerDown}
               className="flex items-center justify-between px-4 py-2.5 border-b border-white/10 cursor-move"
             >
-              <div className="flex items-center gap-2 text-xs text-slate-300">
-                <span className="font-display font-semibold text-white">Armana</span>
+              <div className="flex items-center gap-2 text-xs text-slate-300 min-w-0">
+                <span className="font-display font-semibold text-white shrink-0">Armana</span>
                 <span aria-hidden="true">·</span>
-                <span className="text-rose-300">{exprSpec.label}</span>
+                <span className="text-rose-300 truncate">{exprSpec.label}</span>
+                {activeVoiceLabel && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-slate-400 truncate">{activeVoiceLabel}</span>
+                  </>
+                )}
                 {activeListening && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
+                    <span className="flex items-center gap-1.5 text-emerald-400 font-medium shrink-0">
                       <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
                       Listening
                     </span>
@@ -733,6 +845,24 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
               {interimTranscript && (
                 <div className="text-xs text-emerald-300/90 italic bg-emerald-950/30 border border-emerald-500/20 rounded-lg px-3 py-1.5">
                   Hearing: “{interimTranscript}”
+                </div>
+              )}
+
+              {/* Prepared External Website Links (browser preview safe) */}
+              {openedUrls.length > 0 && (
+                <div className="pt-1 border-t border-white/10 flex flex-wrap gap-2 text-xs">
+                  {openedUrls.map((url) => (
+                    <a
+                      key={url}
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/30 text-rose-200 hover:text-white transition-colors"
+                    >
+                      <span className="truncate max-w-[260px]">Open {url}</span>
+                      <ExternalLink className="w-3 h-3 shrink-0" />
+                    </a>
+                  ))}
                 </div>
               )}
 
@@ -882,6 +1012,7 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
           {/* Right-Click Desktop Context Menu */}
           {contextMenu && (
             <div
+              ref={contextMenuRef}
               onClick={(e) => e.stopPropagation()}
               style={{ left: contextMenu.x, top: contextMenu.y }}
               className="fixed z-50 w-56 rounded-xl bg-[#161923] border border-white/15 shadow-2xl py-1.5 text-xs text-slate-200"
@@ -903,7 +1034,17 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
                 }}
                 className="w-full text-left px-3.5 py-2 hover:bg-white/10 cursor-pointer"
               >
-                Expression: Normal Reference
+                Expression: Normal / Calm
+              </button>
+              <button
+                onClick={() => {
+                  setContextMenu(null);
+                  setExpression('embarrassed');
+                  setBubbleText("W-WHAT?! Stop staring at me like that!");
+                }}
+                className="w-full text-left px-3.5 py-2 hover:bg-white/10 cursor-pointer"
+              >
+                Expression: Shy / Flustered
               </button>
               <button
                 onClick={() => {
@@ -913,7 +1054,46 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
                 }}
                 className="w-full text-left px-3.5 py-2 hover:bg-white/10 cursor-pointer"
               >
-                Expression: HMPH Reference
+                Expression: HMPH!
+              </button>
+              <button
+                onClick={() => {
+                  setContextMenu(null);
+                  setExpression('annoyed');
+                  setBubbleText("Excuse me?! What do you think you're doing?");
+                }}
+                className="w-full text-left px-3.5 py-2 hover:bg-white/10 cursor-pointer"
+              >
+                Expression: Annoyed Glare
+              </button>
+              <button
+                onClick={() => {
+                  setContextMenu(null);
+                  setExpression('excited');
+                  setBubbleText("Hey! Listen to me, I actually have a great idea!");
+                }}
+                className="w-full text-left px-3.5 py-2 hover:bg-white/10 cursor-pointer"
+              >
+                Expression: Pointing / Passionate
+              </button>
+              <button
+                onClick={() => {
+                  setContextMenu(null);
+                  setExpression('sad');
+                  setBubbleText("...That's kinda mean, you know...");
+                }}
+                className="w-full text-left px-3.5 py-2 hover:bg-white/10 cursor-pointer"
+              >
+                Expression: Sad / Hurt
+              </button>
+              <button
+                onClick={() => {
+                  setContextMenu(null);
+                  toggleAlwaysOnTop();
+                }}
+                className="w-full text-left px-3.5 py-2 hover:bg-white/10 cursor-pointer"
+              >
+                {settings.desktop.alwaysOnTop ? 'Layer: Always on Top' : 'Layer: Desktop Level'}
               </button>
               <button
                 onClick={() => {
@@ -942,6 +1122,23 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
               >
                 {settings.desktop.sleepMode ? 'Wake Up' : 'Put Armana to Sleep'}
               </button>
+              <div className="px-3.5 py-2 flex items-center justify-between text-slate-300 border-t border-white/10 mt-1">
+                <span>Size ({settings.character.scale.toFixed(2)}x)</span>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => adjustScale(-0.1)}
+                    className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                  >
+                    -
+                  </button>
+                  <button
+                    onClick={() => adjustScale(0.1)}
+                    className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
+              </div>
               <div className="my-1 border-t border-white/10" />
               <button
                 onClick={() => {
@@ -966,8 +1163,8 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
 
       {/* Subtle Windows Desktop Preview Dock (non-Electron browser preview) */}
       {!isElectron && (
-        <div className="absolute bottom-0 inset-x-0 z-10 flex items-center justify-between px-6 py-2 bg-[#0B0D13]/85 border-t border-white/10 text-xs text-slate-400">
-          <div className="flex items-center gap-4">
+        <div className="absolute bottom-0 inset-x-0 z-10 flex items-center justify-between px-6 py-2 bg-[#0B0D13]/90 border-t border-white/10 text-xs text-slate-400">
+          <div className="flex items-center gap-5">
             <button
               onClick={() => handleSendMessage('List the contents of my workspace directory.')}
               className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
@@ -982,9 +1179,12 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
               <AudioLines className="w-3.5 h-3.5 text-emerald-400" />
               <span>{isLiveVoiceActive ? 'End Live Voice' : 'Gemini 4 Live Voice'}</span>
             </button>
+            <span className="hidden sm:inline text-slate-500">
+              Voice: {settings.voice.provider === 'fish_audio' && fishAudioConfigured ? 'Fish Audio (Natsuki)' : 'Gemini TTS'}
+            </span>
           </div>
           <div className="tabular-nums text-slate-500">
-            Drag Armana or Speech Bubble independently · Right-click character for desktop menu
+            Drag character or bubble independently · Right-click character to resize
           </div>
         </div>
       )}
