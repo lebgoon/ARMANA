@@ -65,6 +65,9 @@ export interface ArmanaSettings {
     customStartupGreeting: string;
   };
   voice: {
+    provider: 'fish_audio' | 'gemini_tts';
+    fishReferenceId: string;
+    fishModel: 's3-pro' | 's1';
     ttsModel: 'gemini-3.8-flash-lite-tts' | 'gemini-3.8-flash-tts';
     voiceName: string;
     speed: number; // 0.75 to 1.4

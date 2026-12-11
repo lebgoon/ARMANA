@@ -38,11 +38,13 @@ interface CustomizationStudioProps {
   settings: ArmanaSettings;
   onUpdateSettings: (next: ArmanaSettings) => void;
   onBackToDesktop: () => void;
+  onOpenWebsite?: () => void;
   history: ChatMessage[];
   onClearHistory: () => void;
   logs: ActivityLogEntry[];
   onRefreshLogs: () => void;
   geminiConfigured: boolean;
+  fishAudioConfigured: boolean;
 }
 
 const VOICE_EMOTIONS: Array<{ id: VoiceEmotion; label: string; sample: string }> = [
@@ -60,11 +62,13 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
   settings,
   onUpdateSettings,
   onBackToDesktop,
+  onOpenWebsite,
   history,
   onClearHistory,
   logs,
   onRefreshLogs,
   geminiConfigured,
+  fishAudioConfigured,
 }) => {
   const isElectron = isElectronRuntime();
   const bridge = getElectronBridge();
@@ -144,6 +148,10 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
       await voiceController.speak({
         text,
         emotion: emo,
+        provider: settings.voice.provider,
+        fishReferenceId: settings.voice.fishReferenceId,
+        fishModel: settings.voice.fishModel,
+        strictProvider: settings.voice.provider === 'fish_audio',
         voiceName: settings.voice.voiceName,
         ttsModel: settings.voice.ttsModel,
         speed: settings.voice.speed,
@@ -282,6 +290,14 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
           >
             Return to Desktop Stage
           </button>
+          {onOpenWebsite && !isElectron && (
+            <button
+              onClick={onOpenWebsite}
+              className="w-full py-2 px-4 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Downloads &amp; README
+            </button>
+          )}
         </div>
       </aside>
 
@@ -356,9 +372,21 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
                     <Mic className="w-4 h-4 text-rose-400" />
                   </div>
                   <div className="font-display text-xl font-bold text-white">
-                    {settings.voice.muted ? 'Muted' : `${settings.voice.voiceName} Ready`}
+                    {settings.voice.muted
+                      ? 'Muted'
+                      : settings.voice.provider === 'fish_audio'
+                      ? fishAudioConfigured
+                        ? 'Fish Audio Active'
+                        : 'Gemini Fallback'
+                      : `${settings.voice.voiceName} Ready`}
                   </div>
-                  <div className="text-xs text-slate-400 font-mono">{settings.voice.ttsModel}</div>
+                  <div className="text-xs text-slate-400 font-mono truncate">
+                    {settings.voice.provider === 'fish_audio'
+                      ? fishAudioConfigured
+                        ? `Natsuki · ${settings.voice.fishModel}`
+                        : 'Add FISH_AUDIO_API_KEY in Secrets'
+                      : settings.voice.ttsModel}
+                  </div>
                 </div>
               </div>
 
@@ -467,7 +495,7 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
                           src={refItem.src}
                           alt={refItem.label}
                           referrerPolicy="no-referrer"
-                          className="w-full h-24 object-contain bg-white/5 rounded"
+                          className="w-full h-24 object-contain rounded"
                         />
                         <div className="text-[11px] font-medium text-white mt-2 truncate">{refItem.label}</div>
                       </button>
@@ -765,10 +793,88 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
           {page === 'voice' && (
             <div className="max-w-5xl space-y-6">
               <div className="p-6 rounded-xl bg-[#121520] border border-white/10 space-y-5">
-                <h2 className="font-display text-base font-semibold text-white">Anime Voice Profile & Pipeline</h2>
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-white">Anime Voice Profile &amp; Pipeline</h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Uses Fish Audio Natsuki voice cloning when <span className="font-mono text-slate-200">FISH_AUDIO_API_KEY</span> is configured in Settings &gt; Secrets, with automatic Gemini TTS fallback.
+                    </p>
+                  </div>
+                  <span className={`text-xs font-medium ${fishAudioConfigured ? 'text-emerald-400' : 'text-amber-300'}`}>
+                    {fishAudioConfigured ? 'Fish Audio Active' : 'Gemini Fallback (Add FISH_AUDIO_API_KEY in Secrets)'}
+                  </span>
+                </div>
+
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                   <label className="space-y-1.5">
-                    <span className="text-slate-300">Gemini TTS Engine</span>
+                    <span className="text-slate-300">Primary Voice Provider</span>
+                    <select
+                      value={settings.voice.provider}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          voice: {
+                            ...settings.voice,
+                            provider: e.target.value as ArmanaSettings['voice']['provider'],
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#0B0D13] border border-white/10 text-white"
+                    >
+                      <option value="fish_audio">Fish Audio — Natsuki Voice</option>
+                      <option value="gemini_tts">Gemini TTS (Built-in Fallback)</option>
+                    </select>
+                  </label>
+
+                  <label className="space-y-1.5">
+                    <span className="text-slate-300">Fish Audio Model</span>
+                    <select
+                      value={settings.voice.fishModel}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          voice: {
+                            ...settings.voice,
+                            fishModel: e.target.value as ArmanaSettings['voice']['fishModel'],
+                          },
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#0B0D13] border border-white/10 text-white"
+                    >
+                      <option value="s3-pro">Fish Audio s3-pro (Expressive Anime)</option>
+                      <option value="s1">Fish Audio s1 (Classic)</option>
+                    </select>
+                  </label>
+
+                  <label className="space-y-1.5">
+                    <span className="text-slate-300 flex items-center justify-between">
+                      <span>Natsuki Voice Reference ID</span>
+                      <a
+                        href="https://fish.audio/de/m/66266e76119b49fa9b377913bd63d40c"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-rose-300 hover:text-rose-200 underline"
+                      >
+                        fish.audio
+                      </a>
+                    </span>
+                    <input
+                      type="text"
+                      value={settings.voice.fishReferenceId}
+                      onChange={(e) =>
+                        onUpdateSettings({
+                          ...settings,
+                          voice: { ...settings.voice, fishReferenceId: e.target.value.trim() },
+                        })
+                      }
+                      className="w-full px-3 py-2 rounded-lg bg-[#0B0D13] border border-white/10 font-mono text-white"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                  <label className="space-y-1.5">
+                    <span className="text-slate-300">Gemini TTS Fallback Engine</span>
                     <select
                       value={settings.voice.ttsModel}
                       onChange={(e) =>

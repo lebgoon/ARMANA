@@ -42,6 +42,7 @@ interface DesktopCompanionViewProps {
   settings: ArmanaSettings;
   onUpdateSettings: (next: ArmanaSettings) => void;
   onOpenStudio: () => void;
+  onOpenWebsite?: () => void;
   history: ChatMessage[];
   onRefreshHistory: () => void;
   onRefreshLogs: () => void;
@@ -52,6 +53,7 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
   settings,
   onUpdateSettings,
   onOpenStudio,
+  onOpenWebsite,
   history,
   onRefreshHistory,
   onRefreshLogs,
@@ -106,6 +108,9 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
       await voiceController.speak({
         text,
         emotion: targetEmotion,
+        provider: s.voice.provider,
+        fishReferenceId: s.voice.fishReferenceId,
+        fishModel: s.voice.fishModel,
         voiceName: s.voice.voiceName,
         ttsModel: s.voice.ttsModel,
         speed: s.voice.speed,
@@ -542,7 +547,15 @@ export const DesktopCompanionView: React.FC<DesktopCompanionViewProps> = ({
             </button>
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-3 shrink-0">
+            {onOpenWebsite && (
+              <button
+                onClick={onOpenWebsite}
+                className="px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Downloads &amp; README
+              </button>
+            )}
             <button
               onClick={onOpenStudio}
               className="flex items-center gap-2 px-4 py-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"

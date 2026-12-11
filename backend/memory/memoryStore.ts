@@ -50,6 +50,9 @@ export function getDefaultSettings(): ArmanaSettings {
         "Ugh... finally awake? Good morning, baka! Hmph. What are we doing today?",
     },
     voice: {
+      provider: 'fish_audio',
+      fishReferenceId: '66266e76119b49fa9b377913bd63d40c',
+      fishModel: 's3-pro',
       ttsModel: 'gemini-3.8-flash-lite-tts',
       voiceName: 'Kore',
       speed: 1.05,

@@ -3,6 +3,10 @@ import type { ExpressionId, PendingAutomationAction, VoiceEmotion } from '../sha
 export interface TtsSpeakOptions {
   text: string;
   emotion: VoiceEmotion;
+  provider?: 'fish_audio' | 'gemini_tts';
+  fishReferenceId?: string;
+  fishModel?: 's3-pro' | 's1';
+  strictProvider?: boolean;
   voiceName: string;
   ttsModel: 'gemini-3.8-flash-lite-tts' | 'gemini-3.8-flash-tts';
   speed: number;
@@ -39,6 +43,10 @@ class ArmanaVoiceController {
       body: JSON.stringify({
         text: opts.text,
         emotion: opts.emotion,
+        provider: opts.provider,
+        fishReferenceId: opts.fishReferenceId,
+        fishModel: opts.fishModel,
+        strictProvider: opts.strictProvider,
         voiceName: opts.voiceName,
         ttsModel: opts.ttsModel,
       }),
