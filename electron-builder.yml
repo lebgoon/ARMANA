@@ -1,0 +1,44 @@
+appId: com.armana.companion
+productName: ARMANA
+copyright: Copyright © 2026 ARMANA Project
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - backend/**/*
+  - public/assets/**/*
+  - package.json
+  - "!**/*.map"
+extraResources:
+  - from: public/assets
+    to: assets
+    filter:
+      - "**/*"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: ARMANA-Setup.exe
+  requestedExecutionLevel: asInvoker
+  publisherName: ARMANA Desktop Companion
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: ARMANA
+  menuCategory: ARMANA AI Companion
+  uninstallDisplayName: ARMANA AI Companion
+  deleteAppDataOnUninstall: false
+  runAfterFinish: true
+  installerSidebar: build/sidebar.bmp
+  uninstallerSidebar: build/sidebar.bmp
+asar: true
+asarUnpack:
+  - "backend/**/*"
+  - "public/assets/**/*"
